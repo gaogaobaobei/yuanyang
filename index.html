@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>流浪车位：15万生存挑战 - 自动运行模式</title>
+    <style>
+        .auto-run-container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .run-button {
+            display: block;
+            margin: 20px auto;
+            padding: 15px 30px;
+            font-size: 18px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .run-button:hover {
+            background-color: #45a049;
+        }
+        .btn {
+            display: inline-block;
+            padding: 10px 20px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+            transition: all 0.3s ease;
+        }
+        .btn:hover {
+            background-color: #45a049;
+            transform: translateY(-2px);
+        }
+        .btn.active {
+            background-color: #2196F3;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .results {
+            margin-top: 30px;
+            padding: 20px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        #event-log {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 15px;
+            background-color: #fff;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .result-item {
+            margin: 10px 0;
+            padding: 8px 12px;
+            border-radius: 4px;
+            background-color: #f0f0f0;
+        }
+        .result-item.positive {
+            color: green;
+            background-color: #e8f5e8;
+        }
+        .result-item.negative {
+            color: red;
+            background-color: #ffe8e8;
+        }
+        .result-item.neutral {
+            color: gray;
+            background-color: #f0f0f0;
+        }
+        .final-result {
+            margin-top: 20px;
+            padding: 20px;
+            background-color: #e3f2fd;
+            border-radius: 5px;
+            font-weight: bold;
+            text-align: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .identity-selection {
+            margin: 20px 0;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="auto-run-container">
+        <h1>流浪车位：15万生存挑战</h1>
+        
+        <div class="identity-selection">
+            <h3>选择身份</h3>
+            <button class="btn" id="identity-buy">购买车位</button>
+            <button class="btn" id="identity-rent">尝试租车位</button>
+            <button class="btn" id="identity-none">我就是停外面</button>
+        </div>
+        
+        <button class="run-button" id="run-game">开始流浪</button>
+        
+        <div class="results" id="results">
+            <h3>流浪日志</h3>
+            <div id="event-log"></div>
+            <div class="final-result" id="final-result"></div>
+        </div>
+    </div>
+    <script>
+        // 流浪状态管理
+        let gameState = {
+            money: 150000,
+            month: 1,
+            day: 1,
+            parkingStatus: 'none', // none, bought, rented
+            garageAccess: true,
+            paintJobs: 0, // 补漆次数
+            rentalMonthsRemaining: 0, // 租车位剩余月数
+            year: 1, // 当前年份
+            garageErrorThisMonth: false, // 当月是否已发生地库识别错误
+            identity: null, // 用户身份：buy, rent, none
+            lastPaintJobYear: 0 // 上一次车辆被刮的年份
+        };
+        
+        // 身份选择变量
+        let selectedIdentity = null;
+        
+        // 重置流浪状态
+        function resetGameState() {
+            gameState = {
+                money: 150000,
+                month: 1,
+                day: 1,
+                parkingStatus: 'none',
+                garageAccess: true,
+                paintJobs: 0,
+                rentalMonthsRemaining: 0,
+                year: 1,
+                garageErrorThisMonth: false,
+                identity: null,
+                lastPaintJobYear: 0
+            };
+        }
+        
+        // 获取流浪状态
+        function getGameState() {
+            return gameState;
+        }
+        
+        // 更新流浪状态
+        function updateGameState(updates) {
+            gameState = { ...gameState, ...updates };
+        }
+        
+        // 扣除资金
+        function deductMoney(amount, reason) {
+            gameState.money -= amount;
+            // 记录余额变化
+            return `扣除${amount}元（${reason}），余额：${gameState.money.toFixed(2)}元`;
+        }
+        
+        // 检查流浪是否结束
+        function checkGameOver() {
+            return gameState.money <= 0;
+        }
+        
+        // 事件系统
+        function handleGarageCommunicationCost() {
+            const events = [];
+            
+            if (gameState.parkingStatus === 'bought' || gameState.parkingStatus === 'rented') {
+                // 买车位或租车位的情况，已在handleGarageEvents中处理故障扣费
+            } else { // 无车位
+                // 无车位用户每月必须进入地库1-2次
+                const enterTimes = Math.floor(Math.random() * 2) + 1; // 1或2次
+                for (let i = 0; i < enterTimes; i++) {
+                    // 每次进入的沟通费用
+                    const balanceMessage = deductMoney(200, '无车位地库沟通费用');
+                    events.push({ message: balanceMessage, type: 'negative' });
+                    events.push({ message: '第二天就要出来', type: 'neutral' });
+                    // 每次出来后都可能被罚款
+                    const outsideEvents = handleOutsideEvents();
+                    events.push(...outsideEvents);
+                }
+            }
+            
+            return events;
+        }
+        
+        function handleGarageEvents() {
+            const events = [];
+            const random = Math.random();
+            
+            if (random < 0.1) {
+                events.push({ message: '地库识别系统故障，无法进入', type: 'negative' });
+                updateGameState({ garageAccess: false });
+                
+                // 当地库故障时，扣除相应的沟通费用
+                if (gameState.parkingStatus === 'bought' || gameState.parkingStatus === 'rented') {
+                    const balanceMessage = deductMoney(50, '地库识别错误沟通费用');
+                    events.push({ message: balanceMessage, type: 'negative' });
+                }
+            } else {
+                events.push({ message: '成功进入地库停车', type: 'positive' });
+                
+                // 地库撞人事件
+                if (gameState.parkingStatus === 'none') {
+                    // 没车位的每5年撞2次
+                    if (gameState.year % 5 === 0) {
+                        for (let i = 0; i < 2; i++) {
+                            const balanceMessage = deductMoney(5000, '地库撞人赔偿');
+                            events.push({ message: '地库发生撞人事件', type: 'negative' });
+                            events.push({ message: balanceMessage, type: 'negative' });
+                        }
+                    }
+                } else {
+                    // 有车位或租车位的每10年可能撞1次（50%概率）
+                    if (gameState.year % 10 === 0 && Math.random() < 0.5) {
+                        const balanceMessage = deductMoney(5000, '地库撞人赔偿');
+                        events.push({ message: '地库发生撞人事件', type: 'negative' });
+                        events.push({ message: balanceMessage, type: 'negative' });
+                    }
+                }
+            }
+            
+            return events;
+        }
+        
+        function handleOutsideEvents() {
+            const events = [];
+            
+            // 计算罚款概率调整因子
+            let fineProbabilityFactor = 1;
+            if (gameState.identity === 'rent' && gameState.parkingStatus === 'none') {
+                // 租车位用户在租不到车位期间，罚款概率减半
+                fineProbabilityFactor = 0.5;
+            }
+            
+            // 车牌被掰的事件（每月1-2次）
+            const licensePlateEvents = Math.floor(Math.random() * 2) + 1;
+            for (let i = 0; i < licensePlateEvents; i++) {
+                if (Math.random() < 0.3 * fineProbabilityFactor) { // 30%概率发生，租不到车位时减半
+                    const balanceMessage1 = deductMoney(120, '车牌被掰修复工本费');
+                    const balanceMessage2 = deductMoney(20, '早高峰打车费');
+                    events.push({ message: balanceMessage1, type: 'negative' });
+                    events.push({ message: balanceMessage2, type: 'negative' });
+                }
+            }
+            
+            // 车辆被刮的事件 - 每年1次
+            if (gameState.lastPaintJobYear !== gameState.year) {
+                const balanceMessage = deductMoney(400, '车辆被刮补漆费用');
+                gameState.paintJobs++;
+                gameState.lastPaintJobYear = gameState.year;
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 摄像头罚款（每月5-10次）
+            if (Math.random() < fineProbabilityFactor) { // 租不到车位时概率减半
+                const cameraFines = Math.floor(Math.random() * 6) + 5; // 5-10次
+                const totalFine = cameraFines * 100;
+                if (totalFine > 0) {
+                    const balanceMessage = deductMoney(totalFine, '摄像头罚款');
+                    events.push({ message: `被拍到${cameraFines}次，罚款${totalFine}元`, type: 'negative' });
+                }
+            }
+            
+            // 交警罚款（每月3-5次）
+            if (Math.random() < fineProbabilityFactor) { // 租不到车位时概率减半
+                const policeFines = Math.floor(Math.random() * 3) + 3; // 3-5次
+                const totalPoliceFine = policeFines * 100;
+                if (totalPoliceFine > 0) {
+                    const balanceMessage = deductMoney(totalPoliceFine, '交警罚款');
+                    events.push({ message: `被交警查到${policeFines}次，罚款${totalPoliceFine}元`, type: 'negative' });
+                }
+            }
+            
+            if (events.length === 0) {
+                events.push({ message: '停在门外，平安无事', type: 'neutral' });
+            }
+            
+            return events;
+        }
+        
+        function handleBreakInEvents() {
+            const events = [];
+            const random = Math.random();
+            
+            if (random < 0.5) {
+                const loss = Math.floor(Math.random() * 1000) + 500;
+                const balanceMessage = deductMoney(loss, '车内物品被盗');
+                events.push({ message: balanceMessage, type: 'negative' });
+            } else {
+                events.push({ message: '强行进入地库成功，未被发现', type: 'positive' });
+            }
+            
+            return events;
+        }
+        
+        function handleFakePlateEvents() {
+            const events = [];
+            const random = Math.random();
+            
+            if (random < 0.3) {
+                const fine = Math.floor(Math.random() * 300) + 200;
+                const balanceMessage = deductMoney(fine, '套牌被发现罚款');
+                events.push({ message: balanceMessage, type: 'negative' });
+            } else {
+                events.push({ message: '使用套牌进入地库成功', type: 'positive' });
+            }
+            
+            return events;
+        }
+        
+        function handleTempParkingEvents() {
+            const events = [];
+            const cost = 300; // 临时停车场按月租，每月300元
+            const balanceMessage = deductMoney(cost, '临时停车费用');
+            events.push({ message: balanceMessage, type: 'negative' });
+            
+            if (Math.random() < 0.5) { // 50%概率进不去
+                events.push({ message: '但无法进入，只能停外面', type: 'negative' });
+                // 无法进入临时停车场，停外面
+                const outsideEvents = handleOutsideEvents();
+                events.push(...outsideEvents);
+            } else {
+                events.push({ message: '成功进入', type: 'positive' });
+            }
+            
+            return events;
+        }
+        
+        function handleMonthlyEvents() {
+            const events = [];
+            
+            // 扣钱事件 - 每项每月1%概率触发
+            // 1. 车辆故障
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(200, '轮胎被扎补胎费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(150, '电池没电搭电费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(800, '发动机故障维修费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 2. 停车意外
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(1000, '停车时刮到其他车辆赔偿');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(500, '停车时撞到柱子维修费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(600, '被其他车辆刮擦补漆费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 3. 违规罚款
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(150, '超时停车罚款');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(200, '逆向停车罚款');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(500, '占用消防通道罚款');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 4. 自然灾害
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(1200, '暴雨导致车辆进水维修费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(800, '冰雹砸伤车辆维修费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(600, '树枝掉落砸到车辆维修费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 5. 其他意外
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(300, '车内物品被盗损失');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(50, '停车卡丢失补办费用');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(100, '加油时忘记熄火罚款');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 赚钱功能
+            // 出差1个月出租车位（随机事件）- 只有拥有车位的人可以
+            if (Math.random() < 0.05 && gameState.parkingStatus === 'bought') {
+                gameState.money += 450;
+                events.push({ message: `出差1个月，出租车位收入450元，余额：${gameState.money.toFixed(2)}元`, type: 'positive' });
+            }
+            
+            // 每年12月份过年回家出租车位 - 只有拥有车位的人可以
+            if (gameState.month % 12 === 0 && gameState.parkingStatus === 'bought') {
+                gameState.money += 450;
+                events.push({ message: `过年回家1个月，出租车位收入450元，余额：${gameState.money.toFixed(2)}元`, type: 'positive' });
+            }
+            
+            // 不可控自然环境灾害（1%概率）
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(100000, '暴雨地库淹水，车辆全损');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            if (Math.random() < 0.01) {
+                const balanceMessage = deductMoney(100000, '地震地库坍塌，车辆全损');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 撞死人事件（千分之一概率）
+            if (Math.random() < 0.001) {
+                const balanceMessage = deductMoney(1000000, '撞死人赔偿');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            return events;
+        }
+        
+
+        
+        // 流浪逻辑
+        function initGame() {
+            resetGameState();
+            selectedIdentity = null;
+        }
+        
+        function handleIdentitySelect(identity) {
+            selectedIdentity = identity;
+        }
+        
+        function startGame() {
+            if (!selectedIdentity) {
+                const identities = ['buy', 'rent', 'none'];
+                selectedIdentity = identities[Math.floor(Math.random() * identities.length)];
+            }
+            
+            // 保存用户身份到流浪状态
+            updateGameState({ identity: selectedIdentity });
+            
+            const events = [];
+            
+            if (selectedIdentity === 'buy') {
+                if (gameState.money >= 140000) {
+                    const balanceMessage = deductMoney(140000, '购买车位');
+                    updateGameState({ parkingStatus: 'bought' });
+                    events.push({ message: balanceMessage, type: 'negative' });
+                }
+            } else if (selectedIdentity === 'rent') {
+                if (Math.random() < 0.1) { // 1/10概率租到
+                    const yearlyCost = 450 * 12;
+                    const balanceMessage = deductMoney(yearlyCost, '租赁车位一年');
+                    updateGameState({ parkingStatus: 'rented', rentalMonthsRemaining: 12 });
+                    events.push({ message: balanceMessage, type: 'positive' });
+                } else {
+                    events.push({ message: '你选择了租赁车位但未租到，只能考虑其他停车方式', type: 'negative' });
+                }
+            } else {
+                events.push({ message: '你选择了无车位', type: 'neutral' });
+            }
+            
+            events.push({ message: '流浪开始，你获得15万元初始资金', type: 'neutral' });
+            
+            return { events };
+        }
+        
+        function autoSelectParkingStrategy() {
+            // 买了车位或租了车位的，直接停地库
+            if ((gameState.parkingStatus === 'bought' || gameState.parkingStatus === 'rented') && gameState.garageAccess) {
+                return 'garage';
+            }
+            
+            // 默认逻辑
+            if (gameState.money > 300) {
+                return 'tempParking';
+            } else {
+                return 'outside';
+            }
+        }
+        
+        function handleParking(strategy) {
+            const events = [];
+            
+            // 无车位用户每月必须进入地库1-2次
+            if (gameState.parkingStatus === 'none') {
+                const commEvents = handleGarageCommunicationCost();
+                events.push(...commEvents);
+            }
+            
+            // 然后根据策略执行其他停车逻辑
+            switch (strategy) {
+                case 'garage':
+                    // 有车位用户或租车位用户的地库事件
+                    if (gameState.parkingStatus === 'bought' || gameState.parkingStatus === 'rented') {
+                        const garageEvents = handleGarageEvents();
+                        events.push(...garageEvents);
+                    }
+                    break;
+                case 'outside':
+                    const outsideEvents = handleOutsideEvents();
+                    events.push(...outsideEvents);
+                    break;
+                case 'tempParking':
+                    const tempParkingEvents = handleTempParkingEvents();
+                    events.push(...tempParkingEvents);
+                    break;
+                case 'breakIn':
+                    const breakInEvents = handleBreakInEvents();
+                    events.push(...breakInEvents);
+                    break;
+                case 'fakePlate':
+                    const fakePlateEvents = handleFakePlateEvents();
+                    events.push(...fakePlateEvents);
+                    break;
+                default:
+            }
+            
+            return events;
+        }
+        
+        function endMonth() {
+            updateGameState({ month: gameState.month + 1, day: 1 });
+            
+            const events = [];
+            
+            if (gameState.parkingStatus === 'bought') {
+                const balanceMessage = deductMoney(38.5, '车位管理费');
+                events.push({ message: balanceMessage, type: 'negative' });
+            }
+            
+            // 每月尝试租车位的逻辑
+            if (gameState.parkingStatus === 'none') {
+                if (Math.random() < 0.1) { // 1/10概率有车位放出
+                    const yearlyCost = 450 * 12;
+                    if (gameState.money >= yearlyCost) {
+                        const balanceMessage = deductMoney(yearlyCost, '租赁车位一年');
+                        updateGameState({ parkingStatus: 'rented', rentalMonthsRemaining: 12 });
+                        events.push({ message: balanceMessage, type: 'positive' });
+                    } else {
+                        events.push({ message: '有车位放出，但资金不足无法租赁', type: 'negative' });
+                    }
+                }
+            }
+            
+            const monthlyEvents = handleMonthlyEvents();
+            events.push(...monthlyEvents);
+            
+            if (!gameState.garageAccess) {
+                updateGameState({ garageAccess: true });
+                events.push({ message: '地库识别系统恢复正常', type: 'positive' });
+            }
+            
+            // 重置当月地库识别错误标记
+            gameState.garageErrorThisMonth = false;
+            
+            const year = Math.floor((gameState.month - 1) / 12) + 1;
+            const month = ((gameState.month - 1) % 12) + 1;
+            events.push({ message: `${year}年${month}月`, type: 'neutral' });
+            
+            return { events };
+        }
+        
+        function runGameLoop() {
+            const results = [];
+            let isGameOver = false;
+            let currentYearStartMoney = gameState.money; // 初始年份资金
+            let currentYearEvents = [];
+            
+            console.log('流浪开始');
+            console.log('初始状态:', gameState);
+            
+            const startResult = startGame();
+            currentYearEvents.push(...startResult.events);
+            console.log('初始事件:', startResult.events);
+            
+            while (!isGameOver) {
+                console.log('当前状态:', gameState);
+                
+                // 检查租车位是否到期（在选择停车策略之前检查）
+                if (gameState.rentalMonthsRemaining > 0) {
+                    gameState.rentalMonthsRemaining--;
+                    if (gameState.rentalMonthsRemaining === 0) {
+                        gameState.parkingStatus = 'none';
+                        currentYearEvents.push({ message: '租车位到期，回到无车位状态', type: 'negative' });
+                        console.log('租车位到期，更新状态为无车位');
+                    }
+                }
+                
+                const strategy = autoSelectParkingStrategy();
+                console.log('选择的策略:', strategy);
+                
+                const parkingEvents = handleParking(strategy);
+                console.log('停车事件:', parkingEvents);
+                currentYearEvents.push(...parkingEvents);
+                
+                if (checkGameOver()) {
+                    isGameOver = true;
+                    currentYearEvents.push({ message: '资金耗尽，流浪结束', type: 'negative' });
+                    results.push(...currentYearEvents);
+                    break;
+                }
+                
+                const monthResult = endMonth();
+                console.log('月末事件:', monthResult.events);
+                currentYearEvents.push(...monthResult.events);
+                
+                // 检查是否进入新的年份
+                if (gameState.month % 12 === 1) {
+                    // 计算本年总支出
+                    const totalExpense = currentYearStartMoney - gameState.money;
+                    currentYearEvents.push({ message: `第 ${gameState.year} 年结束，总支出：${totalExpense.toFixed(2)} 元`, type: 'neutral' });
+                    results.push(...currentYearEvents);
+                    
+                    // 重置新年数据
+                    currentYearStartMoney = gameState.money;
+                    currentYearEvents = [];
+                    
+                    gameState.year++;
+                    // 重置补漆次数
+                    gameState.paintJobs = 0;
+                }
+                
+                if (checkGameOver()) {
+                    isGameOver = true;
+                    currentYearEvents.push({ message: '资金耗尽，流浪结束', type: 'negative' });
+                    results.push(...currentYearEvents);
+                    break;
+                }
+                
+
+            }
+            
+            const survivalDays = (gameState.month - 1) * 30 + gameState.day;
+            
+            return {
+                survivalDays,
+                finalMonth: gameState.month,
+                finalMoney: gameState.money,
+                finalStatus: gameState.parkingStatus,
+                events: results
+            };
+        }
+        
+        // DOM元素
+        const runButton = document.getElementById('run-game');
+        const eventLog = document.getElementById('event-log');
+        const finalResult = document.getElementById('final-result');
+        const identityBuyBtn = document.getElementById('identity-buy');
+        const identityRentBtn = document.getElementById('identity-rent');
+        const identityNoneBtn = document.getElementById('identity-none');
+        
+        // 身份选择事件监听器
+        identityBuyBtn.addEventListener('click', () => {
+            selectedIdentity = 'buy';
+            updateIdentityButtons('buy');
+        });
+        
+        identityRentBtn.addEventListener('click', () => {
+            selectedIdentity = 'rent';
+            updateIdentityButtons('rent');
+        });
+        
+        identityNoneBtn.addEventListener('click', () => {
+            selectedIdentity = 'none';
+            updateIdentityButtons('none');
+        });
+        
+        // 更新身份按钮状态
+        function updateIdentityButtons(selected) {
+            [identityBuyBtn, identityRentBtn, identityNoneBtn].forEach(btn => {
+                btn.classList.remove('active');
+            });
+            
+            if (selected === 'buy') {
+                identityBuyBtn.classList.add('active');
+            } else if (selected === 'rent') {
+                identityRentBtn.classList.add('active');
+            } else if (selected === 'none') {
+                identityNoneBtn.classList.add('active');
+            }
+        }
+        
+        // 开始流浪按钮
+        runButton.addEventListener('click', async function() {
+            eventLog.innerHTML = '';
+            finalResult.innerHTML = '';
+            
+            // 禁用按钮，防止重复点击
+            runButton.disabled = true;
+            runButton.textContent = '流浪进行中...';
+            
+            // 保存用户选择的身份
+            const userSelectedIdentity = selectedIdentity;
+            
+            initGame();
+            
+            // 恢复用户选择的身份
+            selectedIdentity = userSelectedIdentity;
+            
+            if (selectedIdentity) {
+                handleIdentitySelect(selectedIdentity);
+            }
+            
+            const gameResult = runGameLoop();
+            
+            // 逐个显示事件，控制打印速度
+            for (const event of gameResult.events) {
+                const eventElement = document.createElement('div');
+                eventElement.className = `result-item ${event.type}`;
+                eventElement.textContent = event.message;
+                
+                // 记录当前滚动位置
+                const currentScrollTop = eventLog.scrollTop;
+                
+                // 新的事件添加到顶部（时间倒序显示）
+                eventLog.insertBefore(eventElement, eventLog.firstChild);
+                
+                // 只有当用户在顶部时才自动滚动，否则保持当前位置
+                if (currentScrollTop === 0) {
+                    eventLog.scrollTop = 0;
+                } else {
+                    // 保持相对滚动位置（考虑新元素的高度）
+                    eventLog.scrollTop = currentScrollTop + eventElement.offsetHeight;
+                }
+                
+                // 控制打印速度
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            
+            // 显示最终结果
+            let statusText = '无车位';
+            if (gameResult.finalStatus === 'bought') {
+                statusText = '已购买车位';
+            } else if (gameResult.finalStatus === 'rented') {
+                statusText = '已租赁车位';
+            }
+            
+            // 计算生存时间（年）
+            const survivalYears = (gameResult.finalMonth - 1) / 12;
+            
+            // 确定成就称号
+            let achievementTitle = '';
+            if (survivalYears < 0.5) {
+                achievementTitle = '你浪死了';
+            } else if (survivalYears < 1) {
+                achievementTitle = '你有点浪';
+            } else if (survivalYears < 3) {
+                achievementTitle = '老司机';
+            } else if (survivalYears < 5) {
+                achievementTitle = '流浪猎手';
+            } else if (survivalYears < 10) {
+                achievementTitle = '流浪传奇';
+            } else if (survivalYears < 20) {
+                achievementTitle = '流浪之神';
+            } else {
+                achievementTitle = '你起飞了';
+            }
+            
+            finalResult.innerHTML = `
+                <p>流浪结束！</p>
+                <p>恭喜获得称号：${achievementTitle}</p>
+                <p>生存时间：${Math.floor((gameResult.finalMonth - 1) / 12)}年${(gameResult.finalMonth - 1) % 12}个月</p>
+                <p>最终资金：${gameResult.finalMoney.toFixed(2)} 元</p>
+                <p>最终状态：${statusText}</p>
+            `;
+            
+            // 启用按钮
+            runButton.disabled = false;
+            runButton.textContent = '开始流浪';
+        });
+    </script>
+</body>
+</html>
